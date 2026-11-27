@@ -35,20 +35,38 @@ class FaceWatcher(private val ctx: Context, private val onMultipleFaces: () -> U
     private var lastProcessMs = 0L
     @Volatile private var stopped = false
 
-    private val detector by lazy {
-        val opts = FaceDetectorOptions.Builder()
-            .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
-            .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
-            .build()
-        FaceDetection.getClient(opts)
+    private var detectorInstance: com.google.mlkit.vision.face.FaceDetector? = null
+    @Volatile private var detectorFailed = false
+
+    /** ML Kit init can fail on some devices (missing GMS pieces, model issues).
+     *  That must only disable face watching, never crash anything. */
+    private fun detector(): com.google.mlkit.vision.face.FaceDetector? {
+        if (detectorFailed) return null
+        detectorInstance?.let { return it }
+        return try {
+            val opts = FaceDetectorOptions.Builder()
+                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
+                .build()
+            FaceDetection.getClient(opts).also { detectorInstance = it }
+        } catch (t: Throwable) {
+            detectorFailed = true
+            CrashLog.save(ctx, t)
+            null
+        }
     }
 
     fun start() {
-        if (ctx.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
-        stopped = false
-        thread = HandlerThread("face-watcher").also { it.start() }
-        handler = Handler(thread!!.looper)
-        handler?.post { openCamera() }
+        try {
+            if (ctx.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
+            stopped = false
+            thread = HandlerThread("face-watcher").also { it.start() }
+            handler = Handler(thread!!.looper)
+            handler?.post { openCamera() }
+        } catch (t: Throwable) {
+            CrashLog.save(ctx, t)
+            try { stop() } catch (_: Throwable) {}
+        }
     }
 
     fun stop() {
@@ -130,8 +148,9 @@ class FaceWatcher(private val ctx: Context, private val onMultipleFaces: () -> U
             val w = image.width; val h = image.height
             image.close()
             if (nv21 == null || stopped) return
+            val det = detector() ?: return
             val input = InputImage.fromByteArray(nv21, w, h, rotation, InputImage.IMAGE_FORMAT_NV21)
-            detector.process(input)
+            det.process(input)
                 .addOnSuccessListener { faces ->
                     if (!stopped && faces.size >= 2) onMultipleFaces()
                 }

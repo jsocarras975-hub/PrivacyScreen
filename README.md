@@ -1,6 +1,9 @@
 # Privacy Screen
 
-A no-root Android privacy screen app (v0.2.0).
+A no-root Android privacy screen app (v0.2.1).
+
+## v0.2.1 — crash hardening + crash log
+v0.2.0 shut down on a real phone, so v0.2.1 hardens the likely failure points (typed `startForeground` on Android 14+ with fallbacks, guarded foreground-service starts from the app / tile / widget / boot receiver, runtime notification-permission request, ML Kit face detection that disables itself instead of crashing, fully guarded sensor registration) and adds **crash capture**: any uncaught crash is saved by a custom `Application` handler, and the next time you open the app the full crash log appears at the **top of the screen** with **Copy crash log** / **Clear crash log** buttons — copy it and send it to Bodhi so the real cause can be fixed.
 
 ## What it does
 
@@ -29,7 +32,7 @@ A no-root Android privacy screen app (v0.2.0).
 - **Edge darkening** — optional gradient that makes the screen edges noticeably darker than the centre.
 
 ## Install
-1. Install the APK (`PrivacyScreen-debug-0.2.0.apk`) — allow "Install unknown apps" if Android asks.
+1. Install the APK (`PrivacyScreen-debug-0.2.1.apk`) — allow "Install unknown apps" if Android asks.
 2. Open **Privacy Screen**.
 3. Tap **Grant overlay permission** and allow "Display over other apps".
 4. On Android 13+, allow notifications if prompted.

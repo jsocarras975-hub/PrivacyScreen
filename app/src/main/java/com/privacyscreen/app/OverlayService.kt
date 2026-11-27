@@ -88,8 +88,49 @@ class OverlayService : Service(), SensorEventListener {
     // ---------- lifecycle ----------
 
     private fun startOverlay() {
+        try {
+            startOverlayInner()
+        } catch (t: Throwable) {
+            CrashLog.save(this, t)
+            try { stopSelf() } catch (_: Throwable) {}
+        }
+    }
+
+    /** startForeground that can never kill the service: API 34 typed form first,
+     *  then the classic form, then keep running without foreground status. */
+    private fun startForegroundSafe() {
+        val notif = try { buildNotification() } catch (t: Throwable) {
+            CrashLog.save(this, t)
+            minimalNotification()
+        }
+        if (Build.VERSION.SDK_INT >= 34) {
+            try {
+                startForeground(NOTIF_ID, notif, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                return
+            } catch (t: Throwable) { CrashLog.save(this, t) }
+        }
+        try {
+            startForeground(NOTIF_ID, notif)
+        } catch (t: Throwable) {
+            CrashLog.save(this, t)
+            // Continue without foreground status rather than dying.
+        }
+    }
+
+    private fun minimalNotification(): Notification {
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
+                      else @Suppress("DEPRECATION") Notification.Builder(this)
+        return builder
+            .setContentTitle("Privacy Screen")
+            .setContentText("Privacy filter is on")
+            .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun startOverlayInner() {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
-        startForeground(NOTIF_ID, buildNotification())
+        startForegroundSafe()
         if (filterView == null) {
             filterView = FilterView(this)
             running = true
@@ -127,7 +168,7 @@ class OverlayService : Service(), SensorEventListener {
         mainHandler.removeCallbacks(autoPollRunnable)
         restoreBrightness()
         running = false; panicActive = false
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Throwable) {}
         stopSelf()
     }
 
@@ -365,11 +406,18 @@ class OverlayService : Service(), SensorEventListener {
     // ---------- sensors: shake + flip ----------
 
     private fun registerSensors() {
-        unregisterSensors()
-        if (!Prefs.shakeEnabled(this) && !Prefs.flipEnabled(this)) return
-        sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
-        val accel = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        if (accel != null) sensorManager?.registerListener(this, accel, SensorManager.SENSOR_DELAY_UI)
+        try {
+            unregisterSensors()
+            if (!Prefs.shakeEnabled(this) && !Prefs.flipEnabled(this)) return
+            sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
+            val accel = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            if (accel != null) {
+                try { sensorManager?.registerListener(this, accel, SensorManager.SENSOR_DELAY_UI) } catch (_: Throwable) {}
+            }
+        } catch (t: Throwable) {
+            CrashLog.save(this, t)
+            sensorManager = null
+        }
     }
 
     private fun unregisterSensors() {
@@ -404,10 +452,16 @@ class OverlayService : Service(), SensorEventListener {
     private fun startFaceWatcherIfEnabled() {
         if (Prefs.faceEnabled(this)) {
             if (faceWatcher == null) {
-                faceWatcher = FaceWatcher(this) {
-                    mainHandler.post { if (running && !panicActive) showPanic() }
+                try {
+                    val fw = FaceWatcher(this) {
+                        mainHandler.post { if (running && !panicActive) showPanic() }
+                    }
+                    faceWatcher = fw
+                    fw.start()
+                } catch (t: Throwable) {
+                    CrashLog.save(this, t)
+                    faceWatcher = null
                 }
-                faceWatcher?.start()
             }
         } else stopFaceWatcher()
     }

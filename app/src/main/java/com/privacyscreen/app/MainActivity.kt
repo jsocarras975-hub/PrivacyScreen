@@ -3,6 +3,10 @@ package com.privacyscreen.app
 import android.Manifest
 import android.app.Activity
 import android.app.AppOpsManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.graphics.Color
+import android.view.View
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -61,6 +65,29 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        try {
+            buildUi()
+        } catch (t: Throwable) {
+            CrashLog.save(this, t)
+            try {
+                Toast.makeText(this, "Privacy Screen hit an error: ${t.message}", Toast.LENGTH_LONG).show()
+            } catch (_: Throwable) {}
+            try {
+                setContentView(TextView(this).apply {
+                    text = "Something went wrong starting Privacy Screen:\n\n${t.message}\n\nThe error was saved — reopen the app and use 'Copy crash log' at the top of the screen to send it to Bodhi."
+                    textSize = 15f
+                    setPadding(48, 48, 48, 48)
+                })
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun buildUi() {
+        // Notifications permission (Android 13+): a denial must never block the filter.
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            try { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1002) } catch (_: Exception) {}
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -68,6 +95,8 @@ class MainActivity : Activity() {
         }
         val scroll = ScrollView(this); scroll.addView(root)
         setContentView(scroll)
+
+        showCrashLogIfAny(root)
 
         root.addView(TextView(this).apply {
             text = "Privacy Screen"; textSize = 26f; setPadding(0, 0, 0, 16)
@@ -269,7 +298,7 @@ class MainActivity : Activity() {
                 if (pkg == packageName) return@mapNotNull null
                 val label = try { ri.loadLabel(pm).toString() } catch (_: Exception) { pkg }
                 label to pkg
-            }.distinctBy { it.second }.sortedBy { it.first.lowercase() }
+            }.distinctBy { it.second }.sortedBy { it.first.lowercase() }.take(300)
             runOnUiThread {
                 apps.forEach { (label, pkg) ->
                     appsContainer.addView(CheckBox(this@MainActivity).apply {
@@ -336,6 +365,55 @@ class MainActivity : Activity() {
         })
     }
 
+    private fun showCrashLogIfAny(root: LinearLayout) {
+        val trace = try { CrashLog.read(this) } catch (_: Throwable) { null } ?: return
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, 24)
+        }
+        box.addView(TextView(this).apply {
+            text = "⚠ Last crash — tap Copy and send it to Bodhi"
+            textSize = 17f
+            setTextColor(Color.rgb(176, 0, 32))
+            setPadding(0, 0, 0, 8)
+        })
+        val traceTv = TextView(this).apply {
+            text = trace
+            textSize = 11f
+            setTextColor(Color.rgb(120, 0, 20))
+            setTextIsSelectable(true)
+        }
+        val inner = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (260 * resources.displayMetrics.density).toInt()
+            )
+        }
+        inner.addView(traceTv)
+        box.addView(inner)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(Button(this).apply {
+            text = "Copy crash log"
+            setOnClickListener {
+                try {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("Privacy Screen crash log", trace))
+                    Toast.makeText(this@MainActivity, "Crash log copied — paste it to Bodhi", Toast.LENGTH_SHORT).show()
+                } catch (_: Throwable) {}
+            }
+        })
+        row.addView(Button(this).apply {
+            text = "Clear crash log"
+            setOnClickListener {
+                CrashLog.clear(this@MainActivity)
+                box.visibility = View.GONE
+                Toast.makeText(this@MainActivity, "Crash log cleared", Toast.LENGTH_SHORT).show()
+            }
+        })
+        box.addView(row)
+        root.addView(box)
+    }
+
     private fun syncFilterControls() {
         opacitySeek.progress = Prefs.opacity(this) - 10
         opacityValueTv.text = "Darkness: ${Prefs.opacity(this)}%"
@@ -364,20 +442,34 @@ class MainActivity : Activity() {
     }
 
     private fun startServiceCompat(i: Intent) {
-        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+        try {
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+        } catch (t: Throwable) {
+            // Android 12+ can refuse background foreground-service starts.
+            CrashLog.save(this, t)
+            Toast.makeText(this, "Could not start the filter: ${t.message}. Tap Start Privacy Filter while the app is open.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun refreshService() {
         if (OverlayService.running) {
-            startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_REFRESH))
+            try {
+                startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_REFRESH))
+            } catch (_: Throwable) {}
         }
     }
 
     override fun onResume() {
         super.onResume()
-        val granted = Settings.canDrawOverlays(this)
-        statusTv.text = if (granted) "Overlay permission: GRANTED ✓" else "Overlay permission: NOT granted yet"
-        usageStatusTv.text = "Usage Access (needed for per-app auto-on): " +
-            if (usageAccessGranted()) "GRANTED ✓" else "NOT granted yet"
+        try {
+            val granted = Settings.canDrawOverlays(this)
+            if (::statusTv.isInitialized) {
+                statusTv.text = if (granted) "Overlay permission: GRANTED ✓" else "Overlay permission: NOT granted yet"
+            }
+            if (::usageStatusTv.isInitialized) {
+                usageStatusTv.text = "Usage Access (needed for per-app auto-on): " +
+                    if (usageAccessGranted()) "GRANTED ✓" else "NOT granted yet"
+            }
+        } catch (_: Throwable) {}
     }
 }

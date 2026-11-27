@@ -26,11 +26,15 @@ class PrivacyTileService : TileService() {
             }
             return
         }
-        if (OverlayService.running) {
-            startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_STOP))
-        } else {
-            val i = Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_START)
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+        try {
+            if (OverlayService.running) {
+                startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_STOP))
+            } else {
+                val i = Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_START)
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+            }
+        } catch (t: Throwable) {
+            try { CrashLog.save(this, t) } catch (_: Throwable) {}
         }
         // Tile state updates on next onStartListening; set optimistically after a tick
         qsTile?.let {
