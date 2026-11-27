@@ -46,7 +46,7 @@ A no-root Android privacy screen app (v0.2.0).
 - **Boot completed** (`RECEIVE_BOOT_COMPLETED`) — only for the start-on-boot toggle.
 - **Write settings** (`WRITE_SETTINGS`) — only for the optional brightness dip.
 
-No internet permission is used for your data — nothing you do in the app leaves the phone. (ML Kit's bundled face model runs fully on-device.) Settings live only in the app's own SharedPreferences.
+No internet permission — the INTERNET / ACCESS_NETWORK_STATE permissions that ML Kit's libraries would normally merge in are explicitly stripped from the manifest, and nothing you do in the app leaves the phone. ML Kit's bundled face model runs fully on-device. Settings live only in the app's own SharedPreferences.
 
 ## Known limits
 - The overlay cannot cover some secure system dialogs (e.g. some permission prompts, lock screen, FLAG_SECURE windows) — Android reserves those.
