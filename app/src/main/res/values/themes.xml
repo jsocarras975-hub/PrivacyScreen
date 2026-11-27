@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.PrivacyScreen" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#111122</item>
+        <item name="android:colorPrimaryDark">#070714</item>
+        <item name="android:colorAccent">#5B5BD6</item>
+        <item name="android:windowBackground">#F4F4F8</item>
+    </style>
+</resources>
